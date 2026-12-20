@@ -1,0 +1,153 @@
+package keel_ssg version "0.1.0"
+module highlight
+
+import module html
+
+fn push_str(out: scoped mut Bytes, s: String) -> Unit / {} {
+  let raw = s.bytes()
+  raw.with_slice(0..<raw.len) { sl => out.push_slice(sl) }
+}
+
+fn is_alpha(c: Int) -> Bool / {} =
+  (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+
+fn is_alnum(c: Int) -> Bool / {} =
+  is_alpha(c) || (c >= 48 && c <= 57)
+
+fn is_digit(c: Int) -> Bool / {} = c >= 48 && c <= 57
+
+fn is_keyword(w: String) -> Bool / {} =
+  w == "package" || w == "module" || w == "import" || w == "as" ||
+  w == "pub" || w == "internal" || w == "opaque" || w == "record" ||
+  w == "enum" || w == "class" || w == "interface" || w == "witness" ||
+  w == "extension" || w == "for" || w == "fn" || w == "let" || w == "mut" ||
+  w == "const" || w == "if" || w == "else" || w == "match" || w == "while" ||
+  w == "return" || w == "break" || w == "continue" || w == "defer" ||
+  w == "await" || w == "using" || w == "where" || w == "scoped" ||
+  w == "unsafe" || w == "use" || w == "true" || w == "false" || w == "self"
+
+fn is_type_ident(w: String) -> Bool / {} {
+  let raw = w.bytes()
+  raw.len > 0 && raw.byte_at(0) >= 65 && raw.byte_at(0) <= 90
+}
+
+fn emit_span(out: scoped mut Bytes, cls: String, text: String) -> Unit / {} {
+  push_str(out, "<span class=\"")
+  push_str(out, cls)
+  push_str(out, "\">")
+  push_str(out, html.escape(text))
+  push_str(out, "</span>")
+}
+
+pub fn highlight_keel(code: String) -> String / {} {
+  let raw = code.bytes()
+  let out = Bytes.build { b =>
+    let mut i = 0
+    while i < raw.len {
+      let c = raw.byte_at(i)
+      // Line comment // ...
+      if c == 47 && i + 1 < raw.len && raw.byte_at(i + 1) == 47 {
+        let mut j = i + 2
+        while j < raw.len && raw.byte_at(j) != 10 { j = j + 1 }
+        emit_span(b, "tok-cm", html.slice_bytes(raw, i, j))
+        i = j
+        continue
+      }
+      // String literal "..." (supports b"..." prefix handled below)
+      if c == 34 {
+        let mut j = i + 1
+        while j < raw.len {
+          let ch = raw.byte_at(j)
+          if ch == 92 && j + 1 < raw.len {
+            j = j + 2
+          } else if ch == 34 {
+            j = j + 1
+            break
+          } else {
+            j = j + 1
+          }
+        }
+        emit_span(b, "tok-str", html.slice_bytes(raw, i, j))
+        i = j
+        continue
+      }
+      // Byte string b"..."
+      if c == 98 && i + 1 < raw.len && raw.byte_at(i + 1) == 34 {
+        let mut j = i + 2
+        while j < raw.len {
+          let ch = raw.byte_at(j)
+          if ch == 92 && j + 1 < raw.len {
+            j = j + 2
+          } else if ch == 34 {
+            j = j + 1
+            break
+          } else {
+            j = j + 1
+          }
+        }
+        emit_span(b, "tok-str", html.slice_bytes(raw, i, j))
+        i = j
+        continue
+      }
+      // Number literal
+      if is_digit(c) {
+        let mut j = i + 1
+        while j < raw.len && (is_alnum(raw.byte_at(j)) || raw.byte_at(j) == 46) {
+          j = j + 1
+        }
+        emit_span(b, "tok-num", html.slice_bytes(raw, i, j))
+        i = j
+        continue
+      }
+      // Bare enum variant .Ok / .Err / .Some / .None
+      if c == 46 && i + 1 < raw.len && raw.byte_at(i + 1) >= 65 && raw.byte_at(i + 1) <= 90 {
+        let mut j = i + 2
+        while j < raw.len && is_alnum(raw.byte_at(j)) { j = j + 1 }
+        emit_span(b, "tok-var", html.slice_bytes(raw, i, j))
+        i = j
+        continue
+      }
+      // Identifier / keyword / type
+      if is_alpha(c) {
+        let mut j = i + 1
+        while j < raw.len && is_alnum(raw.byte_at(j)) { j = j + 1 }
+        let word = html.slice_bytes(raw, i, j)
+        if is_keyword(word) {
+          emit_span(b, "tok-kw", word)
+        } else if is_type_ident(word) {
+          emit_span(b, "tok-ty", word)
+        } else {
+          push_str(b, html.escape(word))
+        }
+        i = j
+        continue
+      }
+      // Two-char operators ->, =>, |>, <-
+      if (c == 45 && i + 1 < raw.len && raw.byte_at(i + 1) == 62) ||
+         (c == 61 && i + 1 < raw.len && raw.byte_at(i + 1) == 62) ||
+         (c == 124 && i + 1 < raw.len && raw.byte_at(i + 1) == 62) ||
+         (c == 60 && i + 1 < raw.len && raw.byte_at(i + 1) == 45) {
+        emit_span(b, "tok-op", html.slice_bytes(raw, i, i + 2))
+        i = i + 2
+        continue
+      }
+      // Escape single character
+      if c == 38 {
+        push_str(b, "&amp;")
+      } else if c == 60 {
+        push_str(b, "&lt;")
+      } else if c == 62 {
+        push_str(b, "&gt;")
+      } else if c == 34 {
+        push_str(b, "&quot;")
+      } else {
+        b.push_byte(c)
+      }
+      i = i + 1
+    }
+  }
+  match out.to_string() {
+    .Ok(t) => t,
+    .Err(_) => html.escape(code)
+  }
+}

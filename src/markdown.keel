@@ -2,6 +2,7 @@ package keel_ssg version "0.1.0"
 module markdown
 
 import module html
+import module highlight
 
 pub record Document(meta: Map[String, String], body_md: String)
 
@@ -256,7 +257,9 @@ pub fn render_markdown(md: String) -> String / {} {
           if i < lines.len { i = i + 1 }
         }
         let cls = if lang != "" { " class=\"language-${html.escape(lang)}\"" } else { "" }
-        out.push("<pre><code${cls}>${html.escape(code_lines.join("\n"))}</code></pre>")
+        let raw_code = code_lines.join("\n")
+        let body = if lang == "keel" { highlight.highlight_keel(raw_code) } else { html.escape(raw_code) }
+        out.push("<pre><code${cls}>${body}</code></pre>")
         continue
       }
       // Horizontal rule

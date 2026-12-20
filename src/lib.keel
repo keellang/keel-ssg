@@ -2,6 +2,7 @@ package keel_ssg version "0.1.0"
 module lib
 
 pub import module html
+pub import module highlight
 pub import module markdown
 pub import module template
 pub import module site

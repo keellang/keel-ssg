@@ -12,7 +12,12 @@ pub fn test_frontmatter_and_markdown_rendering() -> Unit / {} {
   let doc = ssg.markdown.parse_document(src)
   std.test.assert_eq(doc.meta.get("title"), .Some("Keel 1.0"))
   let rendered = ssg.markdown.render_markdown(doc.body_md)
-  std.test.assert(rendered == "<h1 id=\"hello-world\">Hello World</h1>\n<p>Some <strong>bold</strong>, <em>italic</em>, <code>code</code>, and <a href=\"https://keellang.github.io\">docs</a>.</p>\n<ul><li>one</li><li>two</li></ul>\n<pre><code class=\"language-keel\">fn main() = 1 &lt; 2</code></pre>", "unexpected markdown html: ${rendered}")
+  std.test.assert(rendered == "<h1 id=\"hello-world\">Hello World</h1>\n<p>Some <strong>bold</strong>, <em>italic</em>, <code>code</code>, and <a href=\"https://keellang.github.io\">docs</a>.</p>\n<ul><li>one</li><li>two</li></ul>\n<pre><code class=\"language-keel\"><span class=\"tok-kw\">fn</span> main() = <span class=\"tok-num\">1</span> &lt; <span class=\"tok-num\">2</span></code></pre>", "unexpected markdown html: ${rendered}")
+}
+
+pub fn test_keel_syntax_highlight_tokens() -> Unit / {} {
+  let hl = ssg.highlight.highlight_keel("pub fn ok() -> Result[Int, String] = .Ok(1)")
+  std.test.assert(hl == "<span class=\"tok-kw\">pub</span> <span class=\"tok-kw\">fn</span> ok() <span class=\"tok-op\">-&gt;</span> <span class=\"tok-ty\">Result</span>[<span class=\"tok-ty\">Int</span>, <span class=\"tok-ty\">String</span>] = <span class=\"tok-var\">.Ok</span>(<span class=\"tok-num\">1</span>)", "unexpected highlight: ${hl}")
 }
 
 pub fn test_template_escaped_vs_raw() -> Unit / {} {
