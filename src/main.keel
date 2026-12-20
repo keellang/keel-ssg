@@ -1,4 +1,4 @@
-package keel_ssg version "0.1.0"
+package keel_ssg version "0.1.1"
 module main
 
 import package std
@@ -6,7 +6,7 @@ import module site
 
 pub fn main(args: List[String]) -> Result[Unit, String] / {IO, Mut} {
   if args.len == 1 && (args[0] == "--version" || args[0] == "-v") {
-    std.io.println("keel-ssg 0.1.0")?
+    std.io.println("keel-ssg 0.1.1")?
     return .Ok(())
   }
   if args.len == 3 && args[0] == "build" {

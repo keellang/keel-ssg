@@ -1,6 +1,6 @@
 [package]
 name = "keel_ssg"
-version = "0.1.0"
+version = "0.1.1"
 lib = "lib"
 entry = "main"
 src_dir = "src"
