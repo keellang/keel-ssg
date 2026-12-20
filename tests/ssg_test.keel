@@ -1,0 +1,31 @@
+import package std
+import package keel_ssg as ssg
+
+pub fn test_html_escape_and_slug() -> Unit / {} {
+  std.test.assert_eq(ssg.html.escape("<a & \"b\">"), "&lt;a &amp; &quot;b&quot;&gt;")
+  std.test.assert_eq(ssg.html.slugify("Five Orthogonal Axes!"), "five-orthogonal-axes")
+  std.test.assert_eq(ssg.html.normalize_path("a\\b\\c.md"), "a/b/c.md")
+}
+
+pub fn test_frontmatter_and_markdown_rendering() -> Unit / {} {
+  let src = "---\ntitle: Keel 1.0\norder: 1\n---\n# Hello World\n\nSome **bold**, *italic*, `code`, and [docs](https://keellang.github.io).\n\n- one\n- two\n\n```keel\nfn main() = 1 < 2\n```\n"
+  let doc = ssg.markdown.parse_document(src)
+  std.test.assert_eq(doc.meta.get("title"), .Some("Keel 1.0"))
+  let rendered = ssg.markdown.render_markdown(doc.body_md)
+  std.test.assert(rendered == "<h1 id=\"hello-world\">Hello World</h1>\n<p>Some <strong>bold</strong>, <em>italic</em>, <code>code</code>, and <a href=\"https://keellang.github.io\">docs</a>.</p>\n<ul><li>one</li><li>two</li></ul>\n<pre><code class=\"language-keel\">fn main() = 1 &lt; 2</code></pre>", "unexpected markdown html: ${rendered}")
+}
+
+pub fn test_template_escaped_vs_raw() -> Unit / {} {
+  let vars = Map[String, String].build { m =>
+    ignore(m.insert("title", "A < B"))
+    ignore(m.insert("content", "<p>ok</p>"))
+  }
+  let out = ssg.template.render("<title>{{title}}</title>{{{content}}}", vars)
+  std.test.assert_eq(out, "<title>A &lt; B</title><p>ok</p>")
+}
+
+pub fn test_markdown_table_and_raw_block() -> Unit / {} {
+  let md = "| Axis | Role |\n| --- | --- |\n| 1 | Data |\n\n<!-- raw -->\n<div class=\"custom\">hi</div>\n<!-- /raw -->"
+  let rendered = ssg.markdown.render_markdown(md)
+  std.test.assert_eq(rendered, "<div class=\"table-wrap\"><table><thead><tr><th>Axis</th><th>Role</th></tr></thead><tbody><tr><td>1</td><td>Data</td></tr></tbody></table></div>\n<div class=\"custom\">hi</div>")
+}

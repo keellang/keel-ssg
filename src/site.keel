@@ -1,0 +1,184 @@
+package keel_ssg version "0.1.0"
+module site
+
+import package std
+import module html
+import module markdown
+import module template
+
+pub record BuildReport(pages: Int, assets: Int)
+
+record PageEntry(rel_md: String, rel_html: String, nav_title: String, order: Int, doc: markdown.Document)
+
+fn parse_int(s: String, fallback: Int) -> Int / {} {
+  let t = html.trim(s)
+  let raw = t.bytes()
+  if raw.len == 0 { return fallback }
+  let mut acc = 0
+  let mut i = 0
+  while i < raw.len {
+    let c = raw.byte_at(i)
+    if c < 48 || c > 57 { return fallback }
+    acc = acc * 10 + (c - 48)
+    i = i + 1
+  }
+  acc
+}
+
+fn replace_md_ext(rel: String) -> String / {} {
+  let raw = rel.bytes()
+  if html.ends_with(rel, ".md") && raw.len > 3 {
+    html.slice_bytes(raw, 0, raw.len - 3).concat(".html")
+  } else {
+    rel.concat(".html")
+  }
+}
+
+fn collect_files(root: String, prefix: String, out: scoped mut List[String]) -> Result[Unit, String] / IO {
+  let dir = if prefix == "" { root } else { std.path.join(root, prefix) }
+  let entries = std.fs.read_dir(dir)?
+  let mut i = 0
+  while i < entries.len {
+    let name = entries[i]
+    let rel = if prefix == "" { name } else { std.path.join(prefix, name) }
+    let full = std.path.join(root, rel)
+    if std.fs.is_dir(full)? {
+      collect_files(root, rel, out)?
+    } else if std.fs.is_file(full)? {
+      out.push(rel)
+    }
+    i = i + 1
+  }
+  .Ok(())
+}
+
+fn list_files_recursive(root: String) -> Result[List[String], String] / IO {
+  if !std.fs.is_dir(root)? {
+    return .Ok([])
+  }
+  let mut err: Option[String] = .None
+  let files = List[String].build { out =>
+    match collect_files(root, "", out) {
+      .Ok(_) => (),
+      .Err(e) => { err = .Some(e) }
+    }
+  }
+  match err {
+    .Some(e) => .Err(e),
+    .None => .Ok(files)
+  }
+}
+
+fn sort_pages(pages: List[PageEntry]) -> List[PageEntry] / Mut {
+  let arr = MutList[PageEntry].new()
+  pages.for_each(p => arr.push(p))
+  let mut i = 1
+  while i < arr.len {
+    let cur = arr[i]
+    let mut j = i - 1
+    while j >= 0 && (arr[j].order > cur.order || (arr[j].order == cur.order && arr[j].rel_html > cur.rel_html)) {
+      arr.set(j + 1, arr[j])
+      j = j - 1
+    }
+    arr.set(j + 1, cur)
+    i = i + 1
+  }
+  arr.snapshot()
+}
+
+fn build_nav_html(pages: List[PageEntry], current_html: String) -> String / {} {
+  let items = List[String].build { out =>
+    let mut i = 0
+    while i < pages.len {
+      let p = pages[i]
+      if p.nav_title != "" {
+        let href = if p.rel_html == "index.html" { "./" } else { p.rel_html }
+        let cls = if p.rel_html == current_html { " class=\"nav-link is-active\"" } else { " class=\"nav-link\"" }
+        out.push("<a href=\"${html.escape(href)}\"${cls}>${html.escape(p.nav_title)}</a>")
+      }
+      i = i + 1
+    }
+  }
+  items.join("\n        ")
+}
+
+pub fn build_site(site_dir_raw: String, out_dir_raw: String) -> Result[BuildReport, String] / {IO, Mut} {
+  let site_dir = html.normalize_path(site_dir_raw)
+  let out_dir = html.normalize_path(out_dir_raw)
+  let content_dir = std.path.join(site_dir, "content")
+  let templates_dir = std.path.join(site_dir, "templates")
+  let static_dir = std.path.join(site_dir, "static")
+
+  std.fs.create_dir_all(out_dir)?
+
+  let md_files = list_files_recursive(content_dir)?
+  let parsed = MutList[PageEntry].new()
+  let mut i = 0
+  while i < md_files.len {
+    let rel = md_files[i]
+    if html.ends_with(rel, ".md") {
+      let raw_src = std.fs.read_text(std.path.join(content_dir, rel))?
+      let doc = markdown.parse_document(raw_src)
+      let rel_html = replace_md_ext(rel)
+      let nav_title = match doc.meta.get("nav") {
+        .Some(v) => v,
+        .None => ""
+      }
+      let order = match doc.meta.get("order") {
+        .Some(v) => parse_int(v, 999),
+        .None => 999
+      }
+      parsed.push(PageEntry(rel, rel_html, nav_title, order, doc))
+    }
+    i = i + 1
+  }
+
+  let sorted = sort_pages(parsed.snapshot())
+  let mut page_count = 0
+  let mut j = 0
+  while j < sorted.len {
+    let entry = sorted[j]
+    let layout_name = match entry.doc.meta.get("layout") {
+      .Some(v) if v != "" => v,
+      _ => "base.html"
+    }
+    let tmpl = std.fs.read_text(std.path.join(templates_dir, layout_name))?
+    let rendered_body = markdown.render_markdown(entry.doc.body_md)
+    let nav_html = build_nav_html(sorted, entry.rel_html)
+
+    let vars = Map[String, String].build { m =>
+      entry.doc.meta.entries().for_each(pair => ignore(m.insert(pair.0, pair.1)))
+      ignore(m.insert("content", rendered_body))
+      ignore(m.insert("nav", nav_html))
+      ignore(m.insert("page_path", entry.rel_html))
+    }
+    let final_html = template.render(tmpl, vars)
+    let dst_path = std.path.join(out_dir, entry.rel_html)
+    let parent = std.path.dirname(dst_path)
+    if parent != "" && parent != "." {
+      std.fs.create_dir_all(parent)?
+    }
+    std.fs.write_text(dst_path, final_html)?
+    page_count = page_count + 1
+    j = j + 1
+  }
+
+  let static_files = list_files_recursive(static_dir)?
+  let mut asset_count = 0
+  let mut k = 0
+  while k < static_files.len {
+    let rel = static_files[k]
+    let src_path = std.path.join(static_dir, rel)
+    let dst_path = std.path.join(out_dir, rel)
+    let parent = std.path.dirname(dst_path)
+    if parent != "" && parent != "." {
+      std.fs.create_dir_all(parent)?
+    }
+    let bytes = std.fs.read_bytes(src_path)?
+    std.fs.write_bytes(dst_path, bytes)?
+    asset_count = asset_count + 1
+    k = k + 1
+  }
+
+  .Ok(BuildReport(page_count, asset_count))
+}

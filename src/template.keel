@@ -1,0 +1,56 @@
+package keel_ssg version "0.1.0"
+module template
+
+import module html
+
+fn push_str(out: scoped mut Bytes, s: String) -> Unit / {} {
+  let raw = s.bytes()
+  raw.with_slice(0..<raw.len) { sl => out.push_slice(sl) }
+}
+
+fn find_close(raw: Bytes, start: Int, triple: Bool) -> Int / {} {
+  let need = if triple { 3 } else { 2 }
+  let mut i = start
+  while i + need <= raw.len {
+    if raw.byte_at(i) == 125 && raw.byte_at(i + 1) == 125 {
+      if !triple || raw.byte_at(i + 2) == 125 {
+        return i
+      }
+    }
+    i = i + 1
+  }
+  -1
+}
+
+// Render layout template supporting:
+//   {{{key}}} -> raw trusted HTML insertion
+//   {{key}}   -> HTML-escaped insertion
+pub fn render(tmpl: String, vars: Map[String, String]) -> String / {} {
+  let raw = tmpl.bytes()
+  let out = Bytes.build { b =>
+    let mut i = 0
+    while i < raw.len {
+      if raw.byte_at(i) == 123 && i + 1 < raw.len && raw.byte_at(i + 1) == 123 {
+        let triple = i + 2 < raw.len && raw.byte_at(i + 2) == 123
+        let start = if triple { i + 3 } else { i + 2 }
+        let close = find_close(raw, start, triple)
+        if close > start {
+          let key = html.trim(html.slice_bytes(raw, start, close))
+          let value = match vars.get(key) {
+            .Some(v) => v,
+            .None => ""
+          }
+          push_str(b, if triple { value } else { html.escape(value) })
+          i = close + (if triple { 3 } else { 2 })
+          continue
+        }
+      }
+      b.push_byte(raw.byte_at(i))
+      i = i + 1
+    }
+  }
+  match out.to_string() {
+    .Ok(t) => t,
+    .Err(_) => ""
+  }
+}

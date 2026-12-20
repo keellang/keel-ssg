@@ -1,0 +1,9 @@
+package keel_ssg version "0.1.0"
+module lib
+
+pub import module html
+pub import module markdown
+pub import module template
+pub import module site
+
+pub fn version() -> String / {} = "0.1.0"

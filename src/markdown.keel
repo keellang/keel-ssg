@@ -1,0 +1,349 @@
+package keel_ssg version "0.1.0"
+module markdown
+
+import module html
+
+pub record Document(meta: Map[String, String], body_md: String)
+
+fn find_byte(raw: Bytes, start: Int, target: Int) -> Int / {} {
+  let mut i = start
+  while i < raw.len {
+    if raw.byte_at(i) == target { return i }
+    i = i + 1
+  }
+  -1
+}
+
+fn find_two_bytes(raw: Bytes, start: Int, b1: Int, b2: Int) -> Int / {} {
+  let mut i = start
+  while i + 1 < raw.len {
+    if raw.byte_at(i) == b1 && raw.byte_at(i + 1) == b2 { return i }
+    i = i + 1
+  }
+  -1
+}
+
+pub fn parse_document(src: String) -> Document / {} {
+  let lines = html.split_lines(src)
+  if lines.len == 0 || html.trim(lines[0]) != "---" {
+    return Document(Map[String, String].build { _ => () }, src)
+  }
+  let mut end_idx = -1
+  let mut i = 1
+  while i < lines.len {
+    if html.trim(lines[i]) == "---" {
+      end_idx = i
+      break
+    }
+    i = i + 1
+  }
+  if end_idx < 0 {
+    return Document(Map[String, String].build { _ => () }, src)
+  }
+  let meta = Map[String, String].build { m =>
+    let mut k = 1
+    while k < end_idx {
+      let line = lines[k]
+      let raw = line.bytes()
+      let colon = find_byte(raw, 0, 58)
+      if colon > 0 {
+        let key = html.trim(html.slice_bytes(raw, 0, colon))
+        let val = html.trim(html.slice_bytes(raw, colon + 1, raw.len))
+        if key != "" {
+          ignore(m.insert(key, val))
+        }
+      }
+      k = k + 1
+    }
+  }
+  let body_lines = List[String].build { out =>
+    let mut j = end_idx + 1
+    while j < lines.len {
+      out.push(lines[j])
+      j = j + 1
+    }
+  }
+  Document(meta, body_lines.join("\n"))
+}
+
+fn push_str(out: scoped mut Bytes, s: String) -> Unit / {} {
+  let raw = s.bytes()
+  raw.with_slice(0..<raw.len) { sl => out.push_slice(sl) }
+}
+
+pub fn render_inline(text: String) -> String / {} {
+  let raw = text.bytes()
+  let out = Bytes.build { b =>
+    let mut i = 0
+    while i < raw.len {
+      let c = raw.byte_at(i)
+      // Inline code: `...`
+      if c == 96 {
+        let end = find_byte(raw, i + 1, 96)
+        if end > i {
+          push_str(b, "<code>")
+          push_str(b, html.escape(html.slice_bytes(raw, i + 1, end)))
+          push_str(b, "</code>")
+          i = end + 1
+          continue
+        }
+      }
+      // Strong: **...**
+      if c == 42 && i + 1 < raw.len && raw.byte_at(i + 1) == 42 {
+        let end = find_two_bytes(raw, i + 2, 42, 42)
+        if end > i + 1 {
+          push_str(b, "<strong>")
+          push_str(b, render_inline(html.slice_bytes(raw, i + 2, end)))
+          push_str(b, "</strong>")
+          i = end + 2
+          continue
+        }
+      }
+      // Emphasis: *...*
+      if c == 42 {
+        let end = find_byte(raw, i + 1, 42)
+        if end > i + 1 {
+          push_str(b, "<em>")
+          push_str(b, render_inline(html.slice_bytes(raw, i + 1, end)))
+          push_str(b, "</em>")
+          i = end + 1
+          continue
+        }
+      }
+      // Link: [label](url)
+      if c == 91 {
+        let rb = find_byte(raw, i + 1, 93)
+        if rb > i + 1 && rb + 1 < raw.len && raw.byte_at(rb + 1) == 40 {
+          let rp = find_byte(raw, rb + 2, 41)
+          if rp > rb + 2 {
+            let label = html.slice_bytes(raw, i + 1, rb)
+            let href = html.slice_bytes(raw, rb + 2, rp)
+            push_str(b, "<a href=\"")
+            push_str(b, html.escape(href))
+            push_str(b, "\">")
+            push_str(b, render_inline(label))
+            push_str(b, "</a>")
+            i = rp + 1
+            continue
+          }
+        }
+      }
+      // Escaped single character
+      if c == 38 {
+        push_str(b, "&amp;")
+      } else if c == 60 {
+        push_str(b, "&lt;")
+      } else if c == 62 {
+        push_str(b, "&gt;")
+      } else if c == 34 {
+        push_str(b, "&quot;")
+      } else {
+        b.push_byte(c)
+      }
+      i = i + 1
+    }
+  }
+  match out.to_string() {
+    .Ok(t) => t,
+    .Err(_) => ""
+  }
+}
+
+fn is_raw_html_start(trimmed: String) -> Bool / {} {
+  html.starts_with(trimmed, "<section") ||
+  html.starts_with(trimmed, "<div") ||
+  html.starts_with(trimmed, "<header") ||
+  html.starts_with(trimmed, "<footer") ||
+  html.starts_with(trimmed, "<article") ||
+  html.starts_with(trimmed, "<aside") ||
+  html.starts_with(trimmed, "<figure") ||
+  html.starts_with(trimmed, "<iframe") ||
+  html.starts_with(trimmed, "<details") ||
+  html.starts_with(trimmed, "<nav") ||
+  html.starts_with(trimmed, "<pre") ||
+  html.starts_with(trimmed, "<!--")
+}
+
+fn heading_level(trimmed: String) -> Int / {} {
+  let raw = trimmed.bytes()
+  let mut n = 0
+  while n < raw.len && n < 6 && raw.byte_at(n) == 35 {
+    n = n + 1
+  }
+  if n > 0 && n < raw.len && raw.byte_at(n) == 32 { n } else { 0 }
+}
+
+fn is_table_sep(trimmed: String) -> Bool / {} {
+  if !html.starts_with(trimmed, "|") { return false }
+  let raw = trimmed.bytes()
+  let mut saw_dash = false
+  let mut i = 0
+  while i < raw.len {
+    let c = raw.byte_at(i)
+    if c == 45 {
+      saw_dash = true
+    } else if c != 124 && c != 32 && c != 9 && c != 58 {
+      return false
+    }
+    i = i + 1
+  }
+  saw_dash
+}
+
+fn split_table_cells(line: String) -> List[String] / {} {
+  let trimmed = html.trim(line)
+  let raw = trimmed.bytes()
+  let start = if raw.len > 0 && raw.byte_at(0) == 124 { 1 } else { 0 }
+  let stop = if raw.len > start && raw.byte_at(raw.len - 1) == 124 { raw.len - 1 } else { raw.len }
+  List[String].build { out =>
+    let mut seg = start
+    let mut i = start
+    while i < stop {
+      if raw.byte_at(i) == 124 {
+        out.push(html.trim(html.slice_bytes(raw, seg, i)))
+        seg = i + 1
+      }
+      i = i + 1
+    }
+    out.push(html.trim(html.slice_bytes(raw, seg, stop)))
+  }
+}
+
+pub fn render_markdown(md: String) -> String / {} {
+  let lines = html.split_lines(md)
+  let blocks = List[String].build { out =>
+    let mut i = 0
+    while i < lines.len {
+      let line = lines[i]
+      let trimmed = html.trim(line)
+      if trimmed == "" {
+        i = i + 1
+        continue
+      }
+      // Raw HTML block until blank line or matching end marker <!-- /raw -->
+      if trimmed == "<!-- raw -->" {
+        let raw_buf = List[String].build { rb =>
+          i = i + 1
+          while i < lines.len && html.trim(lines[i]) != "<!-- /raw -->" {
+            rb.push(lines[i])
+            i = i + 1
+          }
+          if i < lines.len { i = i + 1 }
+        }
+        out.push(raw_buf.join("\n"))
+        continue
+      }
+      if is_raw_html_start(trimmed) {
+        let raw_buf = List[String].build { rb =>
+          while i < lines.len && html.trim(lines[i]) != "" {
+            rb.push(lines[i])
+            i = i + 1
+          }
+        }
+        out.push(raw_buf.join("\n"))
+        continue
+      }
+      // Fenced code block
+      if html.starts_with(trimmed, "```") {
+        let raw_t = trimmed.bytes()
+        let lang = html.trim(html.slice_bytes(raw_t, 3, raw_t.len))
+        let code_lines = List[String].build { cb =>
+          i = i + 1
+          while i < lines.len && !html.starts_with(html.trim(lines[i]), "```") {
+            cb.push(lines[i])
+            i = i + 1
+          }
+          if i < lines.len { i = i + 1 }
+        }
+        let cls = if lang != "" { " class=\"language-${html.escape(lang)}\"" } else { "" }
+        out.push("<pre><code${cls}>${html.escape(code_lines.join("\n"))}</code></pre>")
+        continue
+      }
+      // Horizontal rule
+      if trimmed == "---" || trimmed == "***" {
+        out.push("<hr />")
+        i = i + 1
+        continue
+      }
+      // Heading
+      let h = heading_level(trimmed)
+      if h > 0 {
+        let raw_t = trimmed.bytes()
+        let body = html.trim(html.slice_bytes(raw_t, h + 1, raw_t.len))
+        let slug = html.slugify(body)
+        out.push("<h${h} id=\"${slug}\">${render_inline(body)}</h${h}>")
+        i = i + 1
+        continue
+      }
+      // Table
+      if html.starts_with(trimmed, "|") && i + 1 < lines.len && is_table_sep(html.trim(lines[i + 1])) {
+        let headers = split_table_cells(trimmed)
+        i = i + 2
+        let rows = List[String].build { rb =>
+          while i < lines.len && html.starts_with(html.trim(lines[i]), "|") {
+            let cells = split_table_cells(lines[i])
+            let tds = cells.map(c => "<td>${render_inline(c)}</td>").join("")
+            rb.push("<tr>${tds}</tr>")
+            i = i + 1
+          }
+        }
+        let ths = headers.map(c => "<th>${render_inline(c)}</th>").join("")
+        out.push("<div class=\"table-wrap\"><table><thead><tr>${ths}</tr></thead><tbody>${rows.join("")}</tbody></table></div>")
+        continue
+      }
+      // Blockquote
+      if html.starts_with(trimmed, "> ") || trimmed == ">" {
+        let q_lines = List[String].build { qb =>
+          while i < lines.len {
+            let qt = html.trim(lines[i])
+            if html.starts_with(qt, "> ") {
+              let raw_q = qt.bytes()
+              qb.push(html.slice_bytes(raw_q, 2, raw_q.len))
+              i = i + 1
+            } else if qt == ">" {
+              qb.push("")
+              i = i + 1
+            } else {
+              break
+            }
+          }
+        }
+        out.push("<blockquote><p>${render_inline(q_lines.join(" "))}</p></blockquote>")
+        continue
+      }
+      // Unordered list
+      if html.starts_with(trimmed, "- ") || html.starts_with(trimmed, "* ") {
+        let items = List[String].build { lb =>
+          while i < lines.len {
+            let lt = html.trim(lines[i])
+            if html.starts_with(lt, "- ") || html.starts_with(lt, "* ") {
+              let raw_l = lt.bytes()
+              lb.push("<li>${render_inline(html.slice_bytes(raw_l, 2, raw_l.len))}</li>")
+              i = i + 1
+            } else {
+              break
+            }
+          }
+        }
+        out.push("<ul>${items.join("")}</ul>")
+        continue
+      }
+      // Paragraph
+      let para = List[String].build { pb =>
+        while i < lines.len {
+          let pt = html.trim(lines[i])
+          if pt == "" || heading_level(pt) > 0 || html.starts_with(pt, "```") ||
+             html.starts_with(pt, "- ") || html.starts_with(pt, "* ") ||
+             html.starts_with(pt, "> ") || pt == "---" || pt == "***" ||
+             pt == "<!-- raw -->" || is_raw_html_start(pt) {
+            break
+          }
+          pb.push(pt)
+          i = i + 1
+        }
+      }
+      out.push("<p>${render_inline(para.join(" "))}</p>")
+    }
+  }
+  blocks.join("\n")
+}

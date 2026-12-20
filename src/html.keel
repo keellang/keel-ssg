@@ -1,0 +1,166 @@
+package keel_ssg version "0.1.0"
+module html
+
+pub fn slice_bytes(raw: Bytes, start: Int, stop: Int) -> String / {} {
+  if start >= stop || start < 0 || stop > raw.len {
+    return ""
+  }
+  let out = Bytes.build { b =>
+    raw.with_slice(start..<stop) { sl => b.push_slice(sl) }
+  }
+  match out.to_string() {
+    .Ok(t) => t,
+    .Err(_) => ""
+  }
+}
+
+pub fn normalize_path(p: String) -> String / {} {
+  let raw = p.bytes()
+  let out = Bytes.build { b =>
+    let mut i = 0
+    while i < raw.len {
+      let c = raw.byte_at(i)
+      b.push_byte(if c == 92 { 47 } else { c })
+      i = i + 1
+    }
+  }
+  match out.to_string() {
+    .Ok(t) => t,
+    .Err(_) => p
+  }
+}
+
+pub fn trim(s: String) -> String / {} {
+  let raw = s.bytes()
+  let mut start = 0
+  while start < raw.len {
+    let c = raw.byte_at(start)
+    if c == 32 || c == 9 || c == 10 || c == 13 {
+      start = start + 1
+    } else {
+      break
+    }
+  }
+  let mut stop = raw.len
+  while stop > start {
+    let c = raw.byte_at(stop - 1)
+    if c == 32 || c == 9 || c == 10 || c == 13 {
+      stop = stop - 1
+    } else {
+      break
+    }
+  }
+  slice_bytes(raw, start, stop)
+}
+
+pub fn starts_with(s: String, prefix: String) -> Bool / {} {
+  let a = s.bytes()
+  let b = prefix.bytes()
+  if b.len > a.len { return false }
+  let mut i = 0
+  while i < b.len {
+    if a.byte_at(i) != b.byte_at(i) { return false }
+    i = i + 1
+  }
+  true
+}
+
+pub fn ends_with(s: String, suffix: String) -> Bool / {} {
+  let a = s.bytes()
+  let b = suffix.bytes()
+  if b.len > a.len { return false }
+  let offset = a.len - b.len
+  let mut i = 0
+  while i < b.len {
+    if a.byte_at(offset + i) != b.byte_at(i) { return false }
+    i = i + 1
+  }
+  true
+}
+
+pub fn split_lines(s: String) -> List[String] / {} {
+  let raw = s.bytes()
+  List[String].build { out =>
+    let mut start = 0
+    let mut i = 0
+    while i < raw.len {
+      if raw.byte_at(i) == 10 {
+        let stop = if i > start && raw.byte_at(i - 1) == 13 { i - 1 } else { i }
+        out.push(slice_bytes(raw, start, stop))
+        start = i + 1
+      }
+      i = i + 1
+    }
+    if start <= raw.len {
+      let stop = if raw.len > start && raw.byte_at(raw.len - 1) == 13 { raw.len - 1 } else { raw.len }
+      if start < raw.len || raw.len == 0 {
+        out.push(slice_bytes(raw, start, stop))
+      }
+    }
+  }
+}
+
+fn push_str(out: scoped mut Bytes, s: String) -> Unit / {} {
+  let raw = s.bytes()
+  raw.with_slice(0..<raw.len) { sl => out.push_slice(sl) }
+}
+
+pub fn escape(s: String) -> String / {} {
+  let raw = s.bytes()
+  let out = Bytes.build { b =>
+    let mut i = 0
+    while i < raw.len {
+      let c = raw.byte_at(i)
+      if c == 38 {
+        push_str(b, "&amp;")
+      } else if c == 60 {
+        push_str(b, "&lt;")
+      } else if c == 62 {
+        push_str(b, "&gt;")
+      } else if c == 34 {
+        push_str(b, "&quot;")
+      } else if c == 39 {
+        push_str(b, "&#39;")
+      } else {
+        b.push_byte(c)
+      }
+      i = i + 1
+    }
+  }
+  match out.to_string() {
+    .Ok(t) => t,
+    .Err(_) => ""
+  }
+}
+
+pub fn slugify(s: String) -> String / {} {
+  let raw = s.bytes()
+  let out = Bytes.build { b =>
+    let mut i = 0
+    let mut prev_dash = true
+    while i < raw.len {
+      let c = raw.byte_at(i)
+      if c >= 65 && c <= 90 {
+        b.push_byte(c + 32)
+        prev_dash = false
+      } else if (c >= 97 && c <= 122) || (c >= 48 && c <= 57) {
+        b.push_byte(c)
+        prev_dash = false
+      } else if !prev_dash && (c == 32 || c == 45 || c == 95 || c == 47 || c == 46) {
+        b.push_byte(45)
+        prev_dash = true
+      }
+      i = i + 1
+    }
+  }
+  let res = match out.to_string() {
+    .Ok(t) => t,
+    .Err(_) => "section"
+  }
+  let rb = res.bytes()
+  let mut stop = rb.len
+  while stop > 0 && rb.byte_at(stop - 1) == 45 {
+    stop = stop - 1
+  }
+  if stop == 0 { "section" } else { slice_bytes(rb, 0, stop) }
+}

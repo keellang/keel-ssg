@@ -1,0 +1,18 @@
+package keel_ssg version "0.1.0"
+module main
+
+import package std
+import module site
+
+pub fn main(args: List[String]) -> Result[Unit, String] / {IO, Mut} {
+  if args.len == 1 && (args[0] == "--version" || args[0] == "-v") {
+    std.io.println("keel-ssg 0.1.0")?
+    return .Ok(())
+  }
+  if args.len == 3 && args[0] == "build" {
+    let rep = site.build_site(args[1], args[2])?
+    std.io.println("keel-ssg: generated ${rep.pages} page(s) and copied ${rep.assets} static asset(s) -> ${args[2]}")?
+    return .Ok(())
+  }
+  .Err("usage: keel-ssg build <site_dir> <out_dir> | keel-ssg --version")
+}
