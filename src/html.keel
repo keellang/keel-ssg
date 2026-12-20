@@ -1,4 +1,4 @@
-package keel_ssg version "0.1.0"
+package keel_ssg version "0.1.1"
 module html
 
 pub fn slice_bytes(raw: Bytes, start: Int, stop: Int) -> String / {} {
