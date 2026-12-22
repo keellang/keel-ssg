@@ -1,6 +1,6 @@
 # keel-ssg
 
-A pure-Keel static page generator written in [Keel v1.0.0](https://github.com/keellang/keel) with zero external dependencies beyond bundled `std`. Powers the official Keel website at [keellang.github.io](https://keellang.github.io).
+A pure-Keel static page generator written in [Keel v1.2.0](https://github.com/keellang/keel) with zero external dependencies beyond bundled `std`. Powers the official Keel website at [keellang.github.io](https://keellang.github.io).
 
 ## Features
 
